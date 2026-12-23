@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Toolchain
         run: |
-          brew install meson ninja cmake lld
+          brew install meson ninja cmake lld pkgconf
           rustup target add aarch64-apple-ios || (brew install rustup && rustup-init -y && . ~/.cargo/env && rustup target add aarch64-apple-ios)
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           ls /Applications | grep -i xcode
@@ -38,7 +38,8 @@ jobs:
           clone angle https://chromium.googlesource.com/angle/angle feebf60fe088ccec3a26a7419d6ac68edf542c7a
           export PATH="$GPU_DEPS/depot_tools:$PATH"
           (cd "$GPU_DEPS/angle" && python3 scripts/bootstrap.py && gclient sync)
-          GPU_DEPS="$GPU_DEPS" scripts/build-gpu-deps.sh iphoneos
+          GPU_DEPS="$GPU_DEPS" scripts/build-gpu-deps.sh iphoneos || {
+            s=$?; find build/gpu -name meson-log.txt -exec tail -n 60 {} +; exit $s; }
       - name: Build IPA
         run: scripts/build-ipa.sh --unsigned
       - uses: actions/upload-artifact@v4
