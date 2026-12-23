@@ -1,0 +1,52 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      virgl:
+        description: Build the Metal GPU variant (needs ANGLE; slow and large)
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      LINUXRUNNER_JIT: 'YES'
+      LINUXRUNNER_VIRGL: ${{ inputs.virgl && 'YES' || 'NO' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          brew install meson ninja cmake lld
+          rustup target add aarch64-apple-ios || (brew install rustup && rustup-init -y && . ~/.cargo/env && rustup target add aarch64-apple-ios)
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          ls /Applications | grep -i xcode
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Submodules
+        run: git submodule update --init --recursive --checkout -- deps/libapps deps/libarchive deps/glslang deps/spirv-cross
+      - name: GPU dependencies
+        if: inputs.virgl
+        run: |
+          GPU_DEPS="$RUNNER_TEMP/gpu-deps"; mkdir -p "$GPU_DEPS"
+          clone() { git clone "$2" "$GPU_DEPS/$1" && git -C "$GPU_DEPS/$1" checkout --detach "$3"; }
+          clone depot_tools https://chromium.googlesource.com/chromium/tools/depot_tools.git a20039648c0de69d8156906b18052bd47e9bf230
+          clone virglrenderer https://gitlab.freedesktop.org/virgl/virglrenderer.git e0a1caf3b147bb26dfe524dbb85ded1177e7e49e
+          clone libepoxy https://github.com/anholt/libepoxy.git d1f952c4565c389d82fd1657153e84e050f35b27
+          clone angle https://chromium.googlesource.com/angle/angle feebf60fe088ccec3a26a7419d6ac68edf542c7a
+          export PATH="$GPU_DEPS/depot_tools:$PATH"
+          (cd "$GPU_DEPS/angle" && python3 scripts/bootstrap.py && gclient sync)
+          GPU_DEPS="$GPU_DEPS" scripts/build-gpu-deps.sh iphoneos
+      - name: Build IPA
+        run: scripts/build-ipa.sh --unsigned
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: LinuxRunner-ipa
+          path: |
+            build/releases/*.ipa
+            build/releases/*.sha256
+            build/releases/archive.log
+            build/releases/SIGNING-STATUS.txt
