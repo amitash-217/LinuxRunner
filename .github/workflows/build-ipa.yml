@@ -19,7 +19,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Toolchain
         run: |
-          brew install meson ninja cmake lld pkgconf pyyaml
+          brew install meson ninja cmake lld pkgconf
+          # virglrenderer's meson needs the yaml module in the python meson runs under
+          for py in python3 "$(head -1 "$(command -v meson)" | sed 's/^#! *//')"; do $py -m pip install --break-system-packages pyyaml; done
           rustup target add aarch64-apple-ios || (brew install rustup && rustup-init -y && . ~/.cargo/env && rustup target add aarch64-apple-ios)
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           ls /Applications | grep -i xcode
